@@ -27,6 +27,17 @@ def blacklist(context, config):
     details. Each blacklist datum has a unique bandit ID that may be used for
     filtering purposes, or alternatively all blacklisting can be filtered using
     the id of this built in test, 'B001'.
+
+    For ``Call`` nodes this returns a single ``Issue`` (or ``None`` if no
+    check matched). For ``Import`` and ``ImportFrom`` nodes it returns a
+    list of zero or more ``Issue`` objects -- ``None`` if nothing matched,
+    otherwise one entry per ``check_id`` that matched the node (with at
+    most one Issue per check, even if multiple qualnames or multiple
+    imported names on that node match the same check).
+    ``BanditTester.run_tests`` accepts both shapes, which lets a single
+    ``import subprocess, pickle`` statement report B404 (subprocess)
+    alongside B403 (pickle) instead of stopping at the first match -- the
+    bug fixed by #1493.
     """
     blacklists = config
     node_type = context.node.__class__.__name__
@@ -65,8 +76,28 @@ def blacklist(context, config):
             if context.node.module is not None:
                 prefix = context.node.module + "."
 
+        # Emit at most one Issue per ``check_id`` per AST node, even when
+        # several qualnames on that check match or several names in the
+        # import statement match. This matches the pre-fix behaviour for the
+        # ``from subprocess import Popen, call`` shape (one B404 finding on
+        # the line) while fixing #1493 (one B404 for ``subprocess`` and one
+        # B403 for ``pickle`` on ``import subprocess, pickle``).
+        results = []
+        seen_checks = set()
         for check in blacklists[node_type]:
+            check_id = check.get("id")
+            if check_id in seen_checks:
+                continue
             for name in context.node.names:
+                full_name = prefix + name.name
                 for qn in check["qualnames"]:
-                    if (prefix + name.name).startswith(qn):
-                        return report_issue(check, name.name)
+                    if full_name.startswith(qn):
+                        seen_checks.add(check_id)
+                        results.append(report_issue(check, name.name))
+                        # No other qualname on this same ``(check, name)``
+                        # pair should produce a second Issue for this node.
+                        break
+                if check_id in seen_checks:
+                    break
+        if results:
+            return results

@@ -52,7 +52,40 @@ class BanditTester:
                 else:
                     result = test(context)
 
-                if result is not None:
+                # A test may return a single ``Issue`` (the historical
+                # contract, preserved for backwards compatibility with
+                # existing plugins and tests that call ``blacklist``
+                # directly) or, starting with the fix for #1493, a list of
+                # zero or more ``Issue`` objects (used by the ``Import``
+                # and ``ImportFrom`` branches of ``blacklist`` so a single
+                # ``import subprocess, pickle`` statement reports both
+                # B403 and B404). Normalise to a list so the rest of the
+                # body can iterate uniformly; ``None`` and ``[]`` both
+                # mean "no finding on this node".
+                if result is None:
+                    results = []
+                elif isinstance(result, list):
+                    results = result
+                else:
+                    results = [result]
+
+                if not results:
+                    nosec_tests_to_skip = self._get_nosecs_from_contexts(
+                        temp_context
+                    )
+                    if (
+                        nosec_tests_to_skip
+                        and test._test_id in nosec_tests_to_skip
+                    ):
+                        LOG.warning(
+                            f"nosec encountered ({test._test_id}), but no "
+                            f"failed test on file "
+                            f"{temp_context['filename']}:"
+                            f"{temp_context['lineno']}"
+                        )
+                    continue
+
+                for result in results:
                     nosec_tests_to_skip = self._get_nosecs_from_contexts(
                         temp_context, test_result=result
                     )
@@ -102,20 +135,6 @@ class BanditTester:
                     con = constants.RANKING.index(result.confidence)
                     val = constants.RANKING_VALUES[result.confidence]
                     scores["CONFIDENCE"][con] += val
-                else:
-                    nosec_tests_to_skip = self._get_nosecs_from_contexts(
-                        temp_context
-                    )
-                    if (
-                        nosec_tests_to_skip
-                        and test._test_id in nosec_tests_to_skip
-                    ):
-                        LOG.warning(
-                            f"nosec encountered ({test._test_id}), but no "
-                            f"failed test on file "
-                            f"{temp_context['filename']}:"
-                            f"{temp_context['lineno']}"
-                        )
 
             except Exception as e:
                 self.report_error(name, context, e)

@@ -229,6 +229,21 @@ class FunctionalTests(testtools.TestCase):
         }
         self.check_example("imports.py", expect)
 
+    def test_imports_combined(self):
+        """Regression for issue #1493.
+
+        Combining two blacklisted imports on a single line
+        (import subprocess, pickle and the reverse order) must report
+        every matching check, not just the first one. A from X import
+        a, b statement still reports a single finding per check per
+        AST node, matching the pre-fix behaviour.
+        """
+        expect = {
+            "SEVERITY": {"UNDEFINED": 0, "LOW": 9, "MEDIUM": 0, "HIGH": 1},
+            "CONFIDENCE": {"UNDEFINED": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 10},
+        }
+        self.check_example("imports_combined.py", expect)
+
     def test_imports_using_importlib(self):
         """Test for dangerous imports using importlib."""
         expect = {
